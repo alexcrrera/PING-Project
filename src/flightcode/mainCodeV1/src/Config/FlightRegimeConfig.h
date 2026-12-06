@@ -90,8 +90,28 @@ namespace FlightRegimeConfig {
     };
 
     inline auto NAVIGATION_NO_TRACTION = NAVIGATION_TRACTION; // same as traction, placeholder so far
-    inline auto NAVIGATION_OBSTACLE = NAVIGATION_TRACTION; // same as traction, but the rover is in obstacle mode - reduced velocity, placeholder so far
+    inline auto NAVIGATION_OBSTACLE =  FlightRegimeData FULLBRAKE{
+        .name = "NAVIGATION_OBSTACLE",
+        .isDynamic = true,
 
+        .max_horizontal_acceleration_ms2 = 1.0f,
+        .max_horizontal_velocity_ms = 0.4f,
+
+
+
+        .max_yaw_velocity_degs = 15.0f,
+
+        .max_yaw_acceleration_degs2 = 10.0f,
+
+        .pitch_roll_abort_angle_deg = 15.0f,
+        .yaw_abort_angle_deg = 9999.0f,
+
+        .min_thrust_percentage = 0.0f,
+        .max_thrust_percentage = 50.0f,
+
+
+
+    };
 
 }
 

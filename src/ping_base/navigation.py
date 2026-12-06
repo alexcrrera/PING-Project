@@ -19,7 +19,7 @@ JUSSIEU_LAT = 48.84586370113
 JUSSIEU_LON = 2.3567370576704
 METERS_PER_DEGREE = 111319.49079327358
 MAP_SPAN_M = 620.0
-MAP_ZOOM_LEVELS = (.5, 1, 2, 4, 8)
+MAP_ZOOM_LEVELS = (.5, 1, 2, 4, 8, 16)
 _SCALE = 400 / MAP_SPAN_M
 _BASE_CENTER = (-35.0, 130.0)
 _MAP_BACKGROUND = '#0c1219'
@@ -115,7 +115,7 @@ def campus_map(x_m: float | None, y_m: float | None, heading_deg: float | None,
     marker. Outside cached geometry, only the grid, track and marker remain.
     """
     if not _finite(zoom) or not MAP_ZOOM_LEVELS[0] <= zoom <= MAP_ZOOM_LEVELS[-1]:
-        raise ValueError('Map zoom must be between 0.5 and 8')
+        raise ValueError(f'Map zoom must be between {MAP_ZOOM_LEVELS[0]:g} and {MAP_ZOOM_LEVELS[-1]:g}')
     scale = _SCALE * zoom
     valid = _finite(x_m) and _finite(y_m)
     cx, cy = _BASE_CENTER
@@ -126,7 +126,7 @@ def campus_map(x_m: float | None, y_m: float | None, heading_deg: float | None,
         # tracking margin at every scale rather than letting it leave the map.
         cx, cy = x_m + (cx - x_m) / zoom, y_m + (cy - y_m) / zoom
     tx, ty = 200 - cx * scale, 200 + cy * scale
-    world_transform = f'translate({tx:.2f} {ty:.2f}) scale({scale:.6f})'
+    world_transform = f'translate({tx:.2f} {ty:.2f}) scale({scale:.8f})'
     grid = ''.join(f'M{p} 0V400M0 {p}H400' for p in range(0, 401, 40))
     content = (f'<rect width="400" height="400" fill="{_MAP_BACKGROUND}"/>'
                f'<path d="{grid}" stroke="#69859e" opacity=".3" stroke-width=".7"/>'
@@ -205,10 +205,14 @@ def world_map(latitude: float | None, longitude: float | None,
     content = f'<rect width="400" height="400" fill="{_MAP_BACKGROUND}"/>'
     if valid:
         level = 17 + int(log2(zoom))
-        # OSM standard tiles stop at z19. At z20 use the configured
-        # Thunderforest Atlas layer; without a key, enlarge z19 tiles.
+        # Above z19, use Atlas for the street layer when configured.
+        # At 16x, request native z21 Atlas tiles at double pixel density.
         atlasStreet = layer == "street" and level > 19 and bool(thunderforest_key)
-        tileLevel = min(level, 19) if layer == "street" and not atlasStreet else level
+        maxTileLevel = 19 if layer == "street" else 20
+        if atlasStreet:
+            maxTileLevel = 22
+        atlasScale = '@2x' if level >= 21 else ''
+        tileLevel = min(level, maxTileLevel)
         tileScale = 2 ** (level - tileLevel)
         tileSize = 256 * tileScale
         tileCount = 1 << tileLevel
@@ -231,7 +235,7 @@ def world_map(latitude: float | None, longitude: float | None,
                 x, y = 200 + tileX * tileSize - centerX, 200 + tileY * tileSize - centerY
                 tileColumn = tileX % tileCount
                 if atlasStreet:
-                    url = (f'https://tile.thunderforest.com/atlas/{tileLevel}/{tileColumn}/{tileY}.png'
+                    url = (f'https://api.thunderforest.com/atlas/{tileLevel}/{tileColumn}/{tileY}{atlasScale}.png'
                            f'?apikey={quote(thunderforest_key, safe="")}')
                 elif layer == 'street':
                     url = f'https://tile.openstreetmap.org/{tileLevel}/{tileColumn}/{tileY}.png'

@@ -237,6 +237,33 @@ class StationDrivingTests(unittest.TestCase):
         self.assertEqual(self.station.virtual_rover.state.speed_mps, 0)
         self.assertTrue(self.station.drive_command.brake)
 
+    def test_virtual_obstacle_regime_limits_motion_and_restores_normal_drive(self):
+        simulation = self.manager.source
+        simulation.set_navigation_mode("NAVIGATION_OBSTACLE")
+        self.frames(.2, keyboard=(1, 1))
+        motion = self.station.virtual_rover.state
+        self.assertAlmostEqual(motion.speed_mps, .2)
+        self.assertAlmostEqual(motion.yaw_rate_dps, 2)
+        self.frames(2, keyboard=(1, 1))
+        motion = self.station.virtual_rover.state
+        self.assertAlmostEqual(motion.speed_mps, .4)
+        self.assertAlmostEqual(motion.yaw_rate_dps, 15)
+        self.assertLessEqual(max(map(abs, self.station.virtual_rover.wheel_thrust)), .5)
+        self.assertAlmostEqual(self.manager.state.sample.speed_mps, .4)
+
+        self.station.toggle_brake()
+        self.frames(.15)
+        self.assertEqual(self.station.virtual_rover.state.speed_mps, 0)
+        self.assertEqual(self.station.virtual_rover.state.yaw_rate_dps, 0)
+        self.station.toggle_brake()
+        self.frames(2, keyboard=(-1, -1))
+        self.assertAlmostEqual(self.station.virtual_rover.state.speed_mps, -.4)
+        self.assertAlmostEqual(self.station.virtual_rover.state.yaw_rate_dps, -15)
+
+        simulation.set_navigation_mode("NAVIGATION_TRACTION")
+        self.frames(2, keyboard=(1, 0))
+        self.assertAlmostEqual(self.station.virtual_rover.state.speed_mps, 1.2)
+
     def test_dualshock_drives_then_disconnect_brakes_and_clears_command(self):
         self.station.set_drive_mode("dualshock")
         self.controller.state = self.controller.model.update(

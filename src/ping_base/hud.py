@@ -81,9 +81,11 @@ def heading_tape(heading: float | None) -> str:
 
 
 def gimbal_indicator(pose: GimbalPose) -> str:
-    """Plot yaw to the right and pitch up, with home at the box center."""
-    x = 64 + 56 * pose.yaw_deg / VirtualGimbal.YAW_LIMIT
-    y = 24 - 16 * pose.pitch_deg / VirtualGimbal.PITCH_LIMIT
+    """Move the aiming rectangle within the frame around a fixed center dot."""
+    yawFraction = max(-1.0, min(pose.yaw_deg / VirtualGimbal.YAW_LIMIT, 1.0))
+    pitchFraction = max(-1.0, min(pose.pitch_deg / VirtualGimbal.PITCH_LIMIT, 1.0))
+    x = 57 + 55 * yawFraction
+    y = 19 - 17 * pitchFraction
     label = f"Camera relative to rover: yaw {pose.yaw_deg:+.1f}°, pitch {pose.pitch_deg:+.1f}°"
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 48" '
@@ -91,9 +93,10 @@ def gimbal_indicator(pose: GimbalPose) -> str:
         f'<g fill="none" stroke="{_HUD_GREEN}" stroke-width="1.4">'
         '<rect x="2" y="2" width="124" height="44" fill="#0c100d" fill-opacity=".58"/>'
         '<path d="M64 2V8M64 40V46M2 24H8M120 24H126"/>'
-        '<rect x="57" y="19" width="14" height="10" opacity=".55"/>'
+        f'<rect data-role="gimbal-rectangle" x="{x:.2f}" y="{y:.2f}" '
+        'width="14" height="10" opacity=".55"/>'
         '</g>'
-        f'<circle data-role="gimbal-point" cx="{x:.2f}" cy="{y:.2f}" r="2.6" '
+        '<circle data-role="gimbal-point" cx="64" cy="24" r="2.6" '
         f'fill="{_HUD_GREEN}" stroke="#080c09" stroke-width="1"/>'
         '</svg>'
     )

@@ -48,7 +48,7 @@ KEYBOARD_SCRIPT = r"""
         gimbalHeld = gimbalKeys.size > 0;
     };
     document.addEventListener('keydown', event => {
-        if (['Space','Enter'].includes(event.code) && event.target?.closest?.('.brake-toggle')) { clear(); return; }
+        if (['Space','Enter'].includes(event.code) && event.target?.closest?.('.brake-toggle,.regime-cycle')) { clear(); return; }
         if (event.code === 'Escape' && mapOpen()) {
             if (!shortcutsEnabled() || event.ctrlKey || event.altKey || event.metaKey || editable(event.target)) return;
             event.preventDefault();

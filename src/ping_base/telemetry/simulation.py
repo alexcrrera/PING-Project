@@ -1,10 +1,31 @@
 """A seeded, smooth 10 Hz rover telemetry source for UI development."""
 
-from math import cos, floor, isfinite, pi, sin
+from math import cos, degrees, floor, isfinite, pi, sin
 from random import Random
 
-from ..motion import VirtualRover
-from .model import TelemetrySample
+from ..motion import DriveLimits, OBSTACLE_DRIVE_LIMITS, VirtualRover
+from .model import RoverTelemetrySample
+
+
+# The order matches the firmware's NAV_MODE command indices.
+NAVIGATION_MODES = {
+    "NAVIGATION_TRACTION": "TRACTION",
+    "NAVIGATION_NO_TRACTION": "NO TRACTION",
+    "NAVIGATION_OBSTACLE": "OBSTACLE",
+}
+
+# Firmware NAVIGATION_OBSTACLE values from FlightRegimeConfig.h, in RGM field order.
+OBSTACLE_REGIME = {
+    "regime_dynamic": True,
+    "regime_max_velocity_mps": OBSTACLE_DRIVE_LIMITS.maxSpeedMps,
+    "regime_max_acceleration_mps2": OBSTACLE_DRIVE_LIMITS.maxAccelerationMps2,
+    "regime_max_yaw_rate_dps": OBSTACLE_DRIVE_LIMITS.maxYawRateDps,
+    "regime_max_yaw_acceleration_dps2": OBSTACLE_DRIVE_LIMITS.maxYawAccelerationDps2,
+    "regime_pitch_roll_limit_deg": 15.0,
+    "regime_yaw_limit_deg": 9999.0,
+    "regime_min_output_percent": 0.0,
+    "regime_max_output_percent": OBSTACLE_DRIVE_LIMITS.maxOutputPercent,
+}
 
 
 class SimulatedTelemetrySource:
@@ -19,12 +40,39 @@ class SimulatedTelemetrySource:
         self.transport_connected = True
         self.paused = False
         self.rover = rover
+        self.regime_mode = next(iter(NAVIGATION_MODES))
+        self.latest_group_frames: dict[str, tuple[float, tuple[str, ...]]] = {}
         self._random = Random(seed)
         self._interval = 1.0 / rate_hz
         self._start: float | None = None
         self._tick = 0
 
-    def poll(self, now: float) -> tuple[TelemetrySample, ...]:
+    def set_navigation_mode(self, mode: str) -> None:
+        if mode not in NAVIGATION_MODES:
+            raise ValueError(f"Unknown navigation mode: {mode}")
+        self.regime_mode = mode
+
+    @property
+    def drive_limits(self) -> DriveLimits | None:
+        return OBSTACLE_DRIVE_LIMITS if self.regime_mode == "NAVIGATION_OBSTACLE" else None
+
+    def _regime_fields(self) -> dict[str, bool | float | None]:
+        if self.drive_limits is not None:
+            return OBSTACLE_REGIME
+        rover = self.rover if self.rover is not None else VirtualRover
+        return {
+            "regime_dynamic": True,
+            "regime_max_velocity_mps": rover.MAX_SPEED_MPS,
+            "regime_max_acceleration_mps2": rover.ACCELERATION_MPS2,
+            "regime_max_yaw_rate_dps": degrees(2 * rover.TURN_SPEED_MPS / rover.TRACK_WIDTH_M),
+            "regime_max_yaw_acceleration_dps2": degrees(2 * rover.ACCELERATION_MPS2 / rover.TRACK_WIDTH_M),
+            "regime_pitch_roll_limit_deg": None,
+            "regime_yaw_limit_deg": None,
+            "regime_min_output_percent": 0.0,
+            "regime_max_output_percent": 100.0,
+        }
+
+    def poll(self, now: float) -> tuple[RoverTelemetrySample, ...]:
         if not self.transport_connected or self.paused:
             return ()
         if self._start is None:
@@ -34,6 +82,7 @@ class SimulatedTelemetrySource:
         # A delayed renderer must not cause an unbounded catch-up loop.
         self._tick = max(self._tick, due_tick - 9)
         samples = []
+        regimeFields = self._regime_fields()
         while self._tick <= due_tick:
             t = self._tick * self._interval
             speed = max(0.0, 0.65 + 0.38 * sin(t * 0.16) + self._random.uniform(-0.025, 0.025))
@@ -62,7 +111,7 @@ class SimulatedTelemetrySource:
                               for rpm, slip in zip(wheel_rpm, motion.wheel_slip))
                 currents = tuple(0.0 if abs(rpm) < 1e-8 else max(0.0, current + self._random.uniform(-0.08, 0.08))
                                  for rpm, current in zip(wheel_rpm, motion.motor_current_a))
-            samples.append(TelemetrySample(
+            samples.append(RoverTelemetrySample(
                 received_at=min(now, self._start + t),
                 battery_voltage=22.0 + 3.1 * percent / 100 - abs(speed) * 0.12 + self._random.uniform(-0.02, 0.02),
                 battery_percent=percent,
@@ -77,9 +126,15 @@ class SimulatedTelemetrySource:
                 wheel_rpm=wheel_rpm,
                 wheel_slip=slips,
                 motor_current_a=currents,
+                regime_mode=self.regime_mode,
+                **regimeFields,
             ))
             self._tick += 1
+        if samples:
+            fields = tuple("—" if value is None else f"{value:g}" for value in regimeFields.values())
+            self.latest_group_frames["RGM"] = (samples[-1].received_at, (self.regime_mode, *fields))
         return tuple(samples)
 
     def close(self) -> None:
         self.transport_connected = False
+        self.latest_group_frames.clear()

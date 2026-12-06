@@ -23,12 +23,28 @@ def loadMapKeys() -> tuple[str, str]:
         return "", ""
 
 
+def loadCameraAddress() -> str:
+    try:
+        address = json.loads(PREFERENCES_PATH.read_text(encoding="utf-8")).get("cameraAddress")
+        return address.strip() if isinstance(address, str) else ""
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
 def savePort(port: str) -> None:
+    _saveSetting("serialPort", port)
+
+
+def saveCameraAddress(address: str) -> None:
+    _saveSetting("cameraAddress", address)
+
+
+def _saveSetting(key: str, value: str) -> None:
     try:
         settings = json.loads(PREFERENCES_PATH.read_text(encoding="utf-8"))
         if not isinstance(settings, dict):
             settings = {}
     except (OSError, ValueError):
         settings = {}
-    settings["serialPort"] = port
+    settings[key] = value
     PREFERENCES_PATH.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")

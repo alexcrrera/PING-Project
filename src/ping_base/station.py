@@ -122,11 +122,18 @@ class BaseStation:
         self._bind_simulation()
 
     def _bind_simulation(self) -> None:
+        simulation = self.simulated_telemetry
+        if simulation is not None:
+            simulation.rover = self.virtual_rover
+
+    @property
+    def simulated_telemetry(self) -> SimulatedTelemetrySource | None:
         source = getattr(self.telemetry, "source", None)
         if isinstance(source, SimulatedTelemetrySource):
-            source.rover = self.virtual_rover
-        elif isinstance(source, RadioBenchSource):
-            source.simulation.rover = self.virtual_rover
+            return source
+        if isinstance(source, RadioBenchSource):
+            return source.simulation
+        return None
 
     @property
     def virtual_driving(self) -> bool:
@@ -277,7 +284,11 @@ class BaseStation:
                                   if self.drive_input_enabled and not self.brake_latched
                                   else DriveCommand(source=self.drive.mode))
             if self.virtual_driving:
-                self.virtual_rover.set_command(self.drive_command.throttle, self.drive_command.steering, self.drive_command.brake)
+                simulation = self.simulated_telemetry
+                self.virtual_rover.set_command(
+                    self.drive_command.throttle, self.drive_command.steering, self.drive_command.brake,
+                    limits=simulation.drive_limits if simulation is not None else None,
+                )
             else:
                 self.virtual_rover.stop()
             motion = self.virtual_rover.advance(now)

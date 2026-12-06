@@ -8,6 +8,19 @@ WheelValues = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
+class DriveLimits:
+    maxSpeedMps: float
+    maxAccelerationMps2: float
+    maxYawRateDps: float
+    maxYawAccelerationDps2: float
+    maxOutputPercent: float
+
+
+# Motion limits from NAVIGATION_OBSTACLE in FlightRegimeConfig.h.
+OBSTACLE_DRIVE_LIMITS = DriveLimits(0.4, 1.0, 15.0, 10.0, 50.0)
+
+
+@dataclass(frozen=True)
 class RoverMotion:
     """Immutable local pose and four-wheel readings (FL, FR, RL, RR).
 
@@ -59,16 +72,19 @@ class VirtualRover:
         self._throttle = 0.0
         self._steering = 0.0
         self._brake = False
+        self._limits: DriveLimits | None = None
         self._left_mps = 0.0
         self._right_mps = 0.0
 
-    def set_command(self, throttle: float, steering: float, brake: bool = False) -> None:
+    def set_command(self, throttle: float, steering: float, brake: bool = False,
+                    *, limits: DriveLimits | None = None) -> None:
         """Set desired motion; positive steering turns clockwise (right)."""
         if not isfinite(throttle) or not isfinite(steering):
             raise ValueError("Drive commands must be finite")
         self._throttle = max(-1.0, min(1.0, float(throttle)))
         self._steering = max(-1.0, min(1.0, float(steering)))
         self._brake = bool(brake)
+        self._limits = limits
 
     def stop(self) -> None:
         """Clear pending input and apply the virtual brake."""
@@ -91,10 +107,44 @@ class VirtualRover:
             return 0.0, 0.0
         linear = self._throttle * self.MAX_SPEED_MPS
         turn = self._steering * self.TURN_SPEED_MPS
+        wheelLimit = self.MAX_SPEED_MPS
+        if self._limits is not None:
+            linear = self._throttle * self._limits.maxSpeedMps
+            turn = self._steering * radians(self._limits.maxYawRateDps) * self.TRACK_WIDTH_M / 2
+            wheelLimit *= self._limits.maxOutputPercent / 100
         left, right = linear + turn, linear - turn
-        scale = max(1.0, abs(left) / self.MAX_SPEED_MPS,
-                    abs(right) / self.MAX_SPEED_MPS)
-        return left / scale, right / scale
+        peak = max(abs(left), abs(right))
+        scale = wheelLimit / peak if peak > wheelLimit else 1.0
+        return left * scale, right * scale
+
+    def _limited_wheel_speeds(self, targets: tuple[float, float], dt: float,
+                              limits: DriveLimits) -> tuple[float, float]:
+        halfTrack = self.TRACK_WIDTH_M / 2
+        targetLeft, targetRight = targets
+        # Limit the chassis axes independently before converting back to wheels.
+        speed = self._approach(
+            (self._left_mps + self._right_mps) / 2, (targetLeft + targetRight) / 2,
+            limits.maxAccelerationMps2 * dt,
+        )
+        turn = self._approach(
+            (self._left_mps - self._right_mps) / 2, (targetLeft - targetRight) / 2,
+            radians(limits.maxYawAccelerationDps2) * halfTrack * dt,
+        )
+        return speed + turn, speed - turn
+
+    def _next_wheel_speeds(self, targets: tuple[float, float], dt: float) -> tuple[float, ...]:
+        if self._limits is not None and not self._brake:
+            return self._limited_wheel_speeds(targets, dt, self._limits)
+        newSpeeds = []
+        for current, target in zip((self._left_mps, self._right_mps), targets):
+            if self._brake:
+                acceleration = self.BRAKE_DECELERATION_MPS2
+            elif target == 0.0 or current * target < 0.0 or abs(target) < abs(current):
+                acceleration = self.COAST_DECELERATION_MPS2
+            else:
+                acceleration = self.ACCELERATION_MPS2
+            newSpeeds.append(self._approach(current, target, acceleration * dt))
+        return tuple(newSpeeds)
 
     def advance(self, now: float) -> RoverMotion:
         if not isfinite(now):
@@ -108,16 +158,7 @@ class VirtualRover:
         self._last_update = now
         targets = self._wheel_target()
         old_left, old_right = self._left_mps, self._right_mps
-        new_speeds = []
-        for current, target in zip((old_left, old_right), targets):
-            if self._brake:
-                acceleration = self.BRAKE_DECELERATION_MPS2
-            elif target == 0.0 or current * target < 0.0 or abs(target) < abs(current):
-                acceleration = self.COAST_DECELERATION_MPS2
-            else:
-                acceleration = self.ACCELERATION_MPS2
-            new_speeds.append(self._approach(current, target, acceleration * dt))
-        self._left_mps, self._right_mps = new_speeds
+        self._left_mps, self._right_mps = self._next_wheel_speeds(targets, dt)
         speed = (self._left_mps + self._right_mps) / 2.0
         yaw = (self._left_mps - self._right_mps) / self.TRACK_WIDTH_M
         # Integrate with average wheel velocity during this frame, so braking

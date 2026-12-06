@@ -21,7 +21,7 @@ from .gimbal import GimbalPose, StabilizationMode
 from .hud import gimbal_indicator, heading_tape, range_readout
 from .keyboard import KEYBOARD_SCRIPT
 from .navigation import GeoPosition, MAP_LAYERS, MAP_ZOOM_LEVELS, simulated_position, world_map
-from .preferences import loadMapKeys, loadPort, savePort
+from .preferences import loadCameraAddress, loadMapKeys, loadPort, saveCameraAddress, savePort
 from .orientation import heading_indicator, pitch_indicator, roll_indicator, wheel_slip_indicator
 from .rover import RoverView
 from .station import BaseStation
@@ -29,6 +29,7 @@ from .telemetry import RadioBenchSource, SerialTelemetrySource, SimulatedTelemet
 from .telemetry.model import RoverTelemetrySample
 from .telemetry.rvr import GROUP_EXPIRY
 from .telemetry.serial import RAW_LOG_LINES
+from .telemetry.simulation import NAVIGATION_MODES
 from .theme import CSS
 
 
@@ -48,13 +49,6 @@ STABILIZATION_LABELS = {
     StabilizationMode.FOLLOW: ("FOLLOW YAW", "Follows rover yaw · Pitch locked"),
 }
 STABILIZATION_HINT = "Z: Follow Both / Headless / Follow Yaw"
-
-NAVIGATION_MODES = {
-    "NAVIGATION_TRACTION": "TRACTION",
-    "NAVIGATION_NO_TRACTION": "NO TRACTION",
-    "NAVIGATION_OBSTACLE": "OBSTACLE",
-}
-
 
 GROUP_TITLES = {
     "ATVL": "Motion", "WSST": "Wheel speed and slip", "ACCL": "Acceleration",
@@ -194,7 +188,7 @@ class Dashboard:
         self._resetting_filters = False
         self._last_horizon: tuple[float, float] | None = None
         self._last_orientation: tuple | None = None
-        self._navigation_request: tuple[str, float] | None = None
+        self._navigation_request: tuple[SerialTelemetrySource, str, str, float] | None = None
         self._last_heading: float | None = None
         self._group_fields: dict[str, tuple[str, ...] | None] = {}
         self._log_source: SerialTelemetrySource | None = None
@@ -441,8 +435,9 @@ class Dashboard:
             const key = next.getAttribute('href');
             const image = images.get(key);
             if (image) {
-              image.setAttribute('x', next.getAttribute('x'));
-              image.setAttribute('y', next.getAttribute('y'));
+              for (const attribute of ['x', 'y', 'width', 'height']) {
+                image.setAttribute(attribute, next.getAttribute(attribute));
+              }
               images.delete(key);
             } else {
               oldBase.appendChild(next);
@@ -542,7 +537,7 @@ class Dashboard:
                     ui.label("TARGET SPEED / REGIME").classes("eyebrow")
                     self.target_view = ui.html(target_speed_indicator(None, None), sanitize=False).classes("target-svg")
                     self.navigation_mode_button = ui.button("REGIME —", on_click=self._cycle_navigation_mode)
-                    self.navigation_mode_button.props('flat dense no-wrap aria-label="Cycle navigation mode"').classes("regime-name")
+                    self.navigation_mode_button.props('flat dense no-wrap aria-label="Cycle navigation mode"').classes("regime-name regime-cycle")
                     self.navigation_mode_button.disable()
                 with ui.element("div").classes("orientation-dials").props('role="group" aria-label="Vehicle pitch, roll and north-up heading"'):
                     self.orientation_views = {}
@@ -568,17 +563,41 @@ class Dashboard:
                 self._label("pose_position", "X +0.0 m / Y +0.0 m")
 
     def _cycle_navigation_mode(self) -> None:
-        state = self.station.telemetry.state
         source = self.station.telemetry.source
-        mode = getattr(state.sample, "regime_mode", None)
-        if type(source) is not SerialTelemetrySource or not source.transport_connected or mode not in ("AWAIT", *NAVIGATION_MODES):
+        mode, canChange = self._navigation_mode_state()
+        if not canChange or self._navigation_request is not None:
             return
         modes = tuple(NAVIGATION_MODES)
-        nextMode = (modes.index(mode) + 1) % len(modes) if mode in NAVIGATION_MODES else 0
-        if source.send_rover_command(f"NAV_MODE:{nextMode}"):
-            self.navigation_mode_button.set_text(f"REQUESTED {NAVIGATION_MODES[modes[nextMode]]}")
-            self.navigation_mode_button.disable()
-            self._navigation_request = (mode, time.monotonic() + 3.0)
+        nextIndex = (modes.index(mode) + 1) % len(modes) if mode in NAVIGATION_MODES else 0
+        nextMode = modes[nextIndex]
+        simulation = self.station.simulated_telemetry
+        if simulation is not None:
+            simulation.set_navigation_mode(nextMode)
+        elif source.send_rover_command(f"NAV_MODE:{nextIndex}"):
+            self._navigation_request = (source, mode, nextMode, time.monotonic() + 3.0)
+        self._refresh_navigation_mode(time.monotonic())
+
+    def _navigation_mode_state(self) -> tuple[str | None, bool]:
+        source = self.station.telemetry.source
+        simulation = self.station.simulated_telemetry
+        if simulation is not None:
+            return simulation.regime_mode, simulation.transport_connected
+        mode = getattr(self.station.telemetry.state.sample, "regime_mode", None)
+        return mode, (type(source) is SerialTelemetrySource and source.transport_connected
+                      and mode in ("AWAIT", *NAVIGATION_MODES))
+
+    def _refresh_navigation_mode(self, now: float) -> None:
+        mode, canChange = self._navigation_mode_state()
+        label = NAVIGATION_MODES.get(mode, mode or "UNAVAILABLE")
+        if self._navigation_request is not None:
+            source, previousMode, nextMode, expiresAt = self._navigation_request
+            if source is not self.station.telemetry.source or not canChange or mode != previousMode or now >= expiresAt:
+                self._navigation_request = None
+            else:
+                label = f"{label} / REQUESTED {NAVIGATION_MODES[nextMode]}"
+        for button in (self.navigation_mode_button, self.drive_regime_button):
+            button.set_text(label)
+            button.set_enabled(canChange and self._navigation_request is None)
 
     def _metric(self, key: str, name: str, unit: str) -> None:
         with ui.element("div").classes("metric-row"):
@@ -643,8 +662,16 @@ class Dashboard:
                 with ui.element("div").classes("controller-axes"):
                     self._label("left_stick", "L  +0.00 / +0.00", "axis-readout")
                     self._label("right_stick", "R  +0.00 / +0.00", "axis-readout")
+                with ui.element("div").classes("drive-regime").props('role="group" aria-label="Drive regime"'):
+                    ui.label("REGIME").classes("eyebrow")
+                    self.drive_regime_button = ui.button(
+                        "UNAVAILABLE", color=None, on_click=self._cycle_navigation_mode
+                    ).props('outline dense no-caps aria-label="Cycle drive regime"').classes("regime-toggle regime-cycle")
+                    self.drive_regime_button.disable()
                 self._label("drive_command", "Throttle +0.00 / Turn +0.00", "control-hint")
-                self.brake_button = ui.button("BRAKE OFF", on_click=self.toggle_brake).props('outline dense no-caps aria-pressed="false"').classes("brake-toggle")
+                self.brake_button = ui.button(
+                    "BRAKE OFF", icon="report", color=None, on_click=self.toggle_brake
+                ).props('unelevated no-caps aria-pressed="false"').classes("brake-toggle")
                 self._label("drive_hint", "W/S or ↑/↓ drive · A/D steer · Space brake", "control-hint")
                 ui.label("←/→ or R1/L1 camera zoom · M / Touchpad map · Enter / △ map zoom").classes("control-hint")
                 ui.label("× / X / R camera reset · Share / Z stabilization").classes("control-hint")
@@ -669,16 +696,21 @@ class Dashboard:
                     self._label("terminal_status", "No serial source", "small-meta")
                 self.terminal_log = ui.log(max_lines=RAW_LOG_LINES).classes("telemetry-terminal-log")
 
-    def _refresh_telemetry_monitor(self, source: SerialTelemetrySource | None, now: float) -> None:
+    def _refresh_telemetry_monitor(self, source: SerialTelemetrySource | None, now: float,
+                                   simulation: SimulatedTelemetrySource | None = None) -> None:
         frames = source.latest_group_frames if source is not None else {}
+        simulatedFrame = simulation.latest_group_frames.get("RGM") if simulation is not None else None
         for group, table in self.group_tables.items():
-            frame = frames.get(group)
+            frame = simulatedFrame if group == "RGM" and simulation is not None else frames.get(group)
             if group in self.legacy_group_cards:
                 self.legacy_group_cards[group].set_visibility(frame is not None)
             fields = frame[1] if frame is not None else None
             status = "Waiting"
             if frame is not None:
-                status = "Stale" if now - frame[0] >= GROUP_EXPIRY[group] else "Received"
+                stale = now - frame[0] >= GROUP_EXPIRY[group]
+                status = "Stale" if stale else "Received"
+                if frame is simulatedFrame:
+                    status = "Simulated / Stale" if stale else "Simulated"
             self._text(f"group_status_{group}", status)
             if fields == self._group_fields.get(group):
                 continue
@@ -707,7 +739,8 @@ class Dashboard:
             ui.html("<h2>Camera source</h2>", sanitize=False)
             self.camera_select = ui.select({"simulation": "Virtual terrain", "network": "Pi / network camera", "usb": "USB camera"},
                                            value="simulation", label="Camera").props("outlined dense")
-            self.camera_address = ui.input("Stream address", value="tcp://192.168.137.22:8888").props("outlined dense").classes("w-full")
+            self.camera_address = ui.input("Stream address", value=loadCameraAddress(),
+                                           placeholder="tcp://alexc.local:8888").props("outlined dense").classes("w-full")
             self.camera_address.bind_visibility_from(self.camera_select, "value", backward=lambda value: value == "network")
             self.camera_index = ui.number("USB camera index", value=0, min=0, precision=0).props("outlined dense")
             self.camera_index.bind_visibility_from(self.camera_select, "value", backward=lambda value: value == "usb")
@@ -755,7 +788,7 @@ class Dashboard:
         if kind == "network":
             address = (self.camera_address.value or "").strip()
             if not address.startswith(("tcp://", "rtsp://", "http://", "https://", "udp://")):
-                ui.notify("Enter a stream address such as tcp://192.168.137.22:8888")
+                ui.notify("Enter a stream address such as tcp://alexc.local:8888")
                 return
             camera = FFmpegCameraSource(address, fps=20)
         elif kind == "usb":
@@ -767,6 +800,11 @@ class Dashboard:
         else:
             camera = SimulatedCameraSource()
         self.station.replace_camera(camera)
+        if kind == "network":
+            try:
+                saveCameraAddress(address)
+            except OSError:
+                ui.notify("Could not save the camera address.")
         self._last_camera = -1
         self.dialog.close()
         self.refresh()
@@ -1089,7 +1127,7 @@ class Dashboard:
         self._text("packet_count", f"{state.received_count:,} VALID / {state.rejected_count:,} REJECTED")
         self.radio_test_button.set_visibility(radio_bench)
         serial_visible = isinstance(source, SerialTelemetrySource)
-        self._refresh_telemetry_monitor(source if serial_visible else None, now)
+        self._refresh_telemetry_monitor(source if serial_visible else None, now, self.station.simulated_telemetry)
         for key in ("serial_link", "serial_preview"):
             self.values[key].set_visibility(serial_visible)
         if serial_visible:
@@ -1160,22 +1198,13 @@ class Dashboard:
             self.orientation_views["roll"].set_content(roll_indicator(roll, tiltLimit))
             self.orientation_views["heading"].set_content(heading_indicator(heading, bearing))
             self._last_orientation = orientation
-        regimeName = getattr(sample, "regime_mode", None)
         maxVelocity = getattr(sample, "regime_max_velocity_mps", None)
         command = self.station.drive_command
         requested = (0.0 if command.brake else command.throttle) if self.station.drive_input_enabled else None
         turning = 0.0 if command.brake else command.steering
         maxYawRate = getattr(sample, "regime_max_yaw_rate_dps", None)
         self.target_view.set_content(target_speed_indicator(requested, maxVelocity, turning, maxYawRate))
-        canChangeMode = (type(source) is SerialTelemetrySource and source.transport_connected
-                         and regimeName in ("AWAIT", *NAVIGATION_MODES))
-        if self._navigation_request is not None:
-            previousMode, expiresAt = self._navigation_request
-            if not canChangeMode or regimeName != previousMode or now >= expiresAt:
-                self._navigation_request = None
-        if self._navigation_request is None:
-            self.navigation_mode_button.set_text(NAVIGATION_MODES.get(regimeName, regimeName or "REGIME —"))
-        self.navigation_mode_button.set_enabled(canChangeMode and self._navigation_request is None)
+        self._refresh_navigation_mode(now)
         def regimeValue(attribute, suffix):
             value = getattr(sample, attribute, None)
             return f"{value:g}{suffix}" if value is not None else "—"

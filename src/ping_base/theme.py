@@ -217,6 +217,26 @@ button:focus-visible, a:focus-visible { outline:1px solid var(--accent)!importan
 .controller-row { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; margin:10px 0; }
 .controller-state { font-size:10px; font-weight:500; letter-spacing:.08em; color:var(--muted); }
 .controller-axes { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:13px; }
+.drive-regime { display:grid; gap:4px; margin:10px 0; }
+.q-btn.regime-toggle { justify-self:center; width:min(100%,180px); min-height:34px; color:var(--accent); font-size:12px; font-weight:700; }
+.q-btn.brake-toggle {
+    display:flex;
+    width:min(100%,180px);
+    min-height:54px;
+    margin:10px auto;
+    padding:6px 12px;
+    border:2px solid #bc4e53;
+    color:#ff8589;
+    background:#351b1d;
+    font-size:14px;
+    font-weight:700;
+}
+.brake-toggle .q-icon { font-size:30px; }
+.q-btn.brake-toggle[aria-pressed="true"] {
+    border-color:#ff8589;
+    color:#fff;
+    background:#ab282e;
+}
 .axis-readout { font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
 .footer { display:flex; justify-content:space-between; gap:12px; align-items:center; font-size:9px; color:var(--dim); margin-top:8px; line-height:1.6; }
 .footer-status { display:flex; align-items:center; gap:8px; }
@@ -254,7 +274,7 @@ button:focus-visible, a:focus-visible { outline:1px solid var(--accent)!importan
     .rover-scene canvas { display:block; }
     .orientation-dials { padding:7px 10px; gap:3px 6px; }
     .pose-foot { align-items:center; padding-bottom:0; }
-    .telemetry { min-height:0; display:flex; flex-direction:column; }
+    .telemetry { min-height:0; display:flex; flex-direction:column; overflow-y:auto; }
     .telemetry>.panel-head { height:34px; flex:0 0 34px; padding:0 14px; }
     .telemetry-section { padding:clamp(6px,.9vh,12px) 16px; flex:1 0 auto; }
     .telemetry-section .eyebrow { font-size:9px; line-height:1.4; }

@@ -74,18 +74,22 @@ class HUDTests(unittest.TestCase):
                 self.assertNotIn('nan', svg.lower())
                 self.assertNotIn('inf', svg.lower())
 
-    def test_gimbal_indicator_centers_at_home_and_tracks_each_axis(self):
+    def test_gimbal_rectangle_tracks_each_axis_around_a_fixed_dot(self):
         for pose, coordinates in (
-            (GimbalPose(), (64, 24)),
-            (GimbalPose(yaw_deg=VirtualGimbal.YAW_LIMIT), (120, 24)),
-            (GimbalPose(pitch_deg=VirtualGimbal.PITCH_LIMIT), (64, 8)),
-            (GimbalPose(-VirtualGimbal.YAW_LIMIT, -VirtualGimbal.PITCH_LIMIT), (8, 40)),
-            (GimbalPose(90, -30, 10), (92, 32)),
+            (GimbalPose(), (57, 19)),
+            (GimbalPose(yaw_deg=VirtualGimbal.YAW_LIMIT), (112, 19)),
+            (GimbalPose(pitch_deg=VirtualGimbal.PITCH_LIMIT), (57, 2)),
+            (GimbalPose(-VirtualGimbal.YAW_LIMIT, -VirtualGimbal.PITCH_LIMIT), (2, 36)),
+            (GimbalPose(VirtualGimbal.YAW_LIMIT, VirtualGimbal.PITCH_LIMIT), (112, 2)),
+            (GimbalPose(360, -120), (112, 36)),
+            (GimbalPose(90, -30, 10), (84.5, 27.5)),
         ):
             with self.subTest(pose=pose):
                 root = ET.fromstring(gimbal_indicator(pose))
                 point = next(e for e in root.iter() if e.get('data-role') == 'gimbal-point')
-                self.assertEqual((float(point.get('cx')), float(point.get('cy'))), coordinates)
+                rectangle = next(e for e in root.iter() if e.get('data-role') == 'gimbal-rectangle')
+                self.assertEqual((float(point.get('cx')), float(point.get('cy'))), (64, 24))
+                self.assertEqual((float(rectangle.get('x')), float(rectangle.get('y'))), coordinates)
 
     def test_reticle_has_matching_dark_outline_and_green_detail(self):
         root = ET.fromstring(TACTICAL_RETICLE)

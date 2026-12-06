@@ -44,19 +44,24 @@ class NavigationTests(unittest.TestCase):
             world_map(48, 2, 0, 0, layer="invalid")
 
     def test_highest_street_zoom_overzooms_existing_tiles(self):
-        svg = world_map(48.827305, 2.380116, 0, 0, zoom=8)
+        svg = world_map(48.827305, 2.380116, 0, 0, zoom=16)
         tiles = list(element(svg, 'basemap'))
         self.assertTrue(tiles)
         self.assertTrue(all('/19/' in tile.attrib['href'] for tile in tiles))
-        self.assertTrue(all(tile.attrib['width'] == '512' for tile in tiles))
+        self.assertTrue(all(tile.attrib['width'] == '1024' for tile in tiles))
 
     def test_highest_street_zoom_uses_native_tiles_when_key_available(self):
-        svg = world_map(48.827305, 2.380116, 0, 0, zoom=8, thunderforest_key="sample")
-        tiles = list(element(svg, 'basemap'))
-        self.assertTrue(tiles)
-        self.assertTrue(all('tile.thunderforest.com/atlas/20/' in tile.attrib['href'] for tile in tiles))
-        self.assertTrue(all(tile.attrib['width'] == '256' for tile in tiles))
-        self.assertIn('Thunderforest', svg)
+        for zoom, level, suffix in ((8, 20, '.png'), (16, 21, '@2x.png')):
+            with self.subTest(zoom=zoom):
+                svg = world_map(48.827305, 2.380116, 0, 0, zoom=zoom, thunderforest_key="sample")
+                tiles = list(element(svg, 'basemap'))
+                self.assertTrue(tiles)
+                for tile in tiles:
+                    url = tile.attrib['href']
+                    self.assertIn(f'api.thunderforest.com/atlas/{level}/', url)
+                    self.assertTrue(url.endswith(f'{suffix}?apikey=sample'))
+                    self.assertEqual(tile.attrib['width'], '256')
+                self.assertIn('Thunderforest', svg)
 
     def test_error_circle_diameter_matches_horizontal_error(self):
         svg = world_map(0, 0, 0, 0, zoom=1, horizontal_error_m=10)
@@ -203,7 +208,7 @@ class NavigationTests(unittest.TestCase):
             self.assertIsNone(element(campus_map(None, None, 0, 90, zoom=zoom), 'vehicle'))
 
     def test_invalid_map_zoom_is_rejected(self):
-        for zoom in (None, True, '2', 0, -.5, .49, 8.01, float('nan'), float('inf')):
+        for zoom in (None, True, '2', 0, -.5, .49, MAP_ZOOM_LEVELS[-1] + .01, float('nan'), float('inf')):
             with self.subTest(zoom=zoom), self.assertRaises(ValueError):
                 campus_map(0, 0, 0, 0, zoom=zoom)
 
