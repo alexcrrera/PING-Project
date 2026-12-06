@@ -243,7 +243,7 @@ class SimulatedCameraSource(_LatestFrameSource):
     name = "Virtual terrain"
     simulated = True
 
-    def __init__(self, *, width: int = 960, height: int = 540, fps: float = 12, seed: int = 7) -> None:
+    def __init__(self, *, width: int = 960, height: int = 720, fps: float = 12, seed: int = 7) -> None:
         super().__init__(width=width, height=height, fps=fps)
         rng = random.Random(seed)
         self._rocks = [

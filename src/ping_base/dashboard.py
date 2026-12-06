@@ -270,21 +270,13 @@ class Dashboard:
                         self._pose()
                     self._telemetry()
                 self._telemetry_monitor()
-                with ui.element("footer").classes("footer"):
-                    with ui.element("div").classes("footer-status"):
-                        ui.element("span").classes("signal-dot")
-                        self._label("footer", "Waiting for telemetry")
-                    self._label("footer_camera", "")
 
     def _camera(self) -> None:
-        with ui.element("section").classes("panel").props('id="vision" aria-label="Camera view"'):
-            with ui.element("div").classes("panel-head"):
-                ui.html('<span class="section-index">01</span> FRONT CAMERA', sanitize=False).classes("panel-title")
-                with ui.element("div").classes("head-actions"):
-                    self._label("camera_resolution", "960 × 540", "small-meta")
-                    self.rotation_button = ui.button("0°", icon="rotate_right", on_click=self.rotate_camera).props('flat dense no-caps aria-label="Rotate camera image clockwise"').tooltip("Rotate camera image 90°")
-                    ui.button(icon="fullscreen").props('flat dense aria-label="Expand camera"').on("click", js_handler="() => { const el = document.getElementById('camera-stage'); if(document.fullscreenElement) document.exitFullscreen(); else el.requestFullscreen(); }").tooltip("Fullscreen")
-            with ui.element("div").classes("camera-stage").props('id="camera-stage"'):
+        with ui.element("section").props('id="vision" aria-label="Camera view"'):
+            with (
+                ui.element("div").classes("camera-display").props('id="camera-display"') as cameraDisplay,
+                ui.element("div").classes("camera-stage"),
+            ):
                 self.camera_image = ui.element("img").classes("camera-image").props('alt="Rover front camera"')
                 ui.element("div").classes("camera-vignette")
                 with ui.element("div").classes("camera-top"):
@@ -294,6 +286,15 @@ class Dashboard:
                     with ui.element("div").classes("camera-indicators"):
                         self.stabilization_marker = ui.button("STAB OFF · Z", on_click=self.toggle_stabilization).props('flat dense no-caps aria-label="Cycle camera stabilization mode"').classes("stabilization-marker")
                         self._label("camera_time", "", "camera-stamp")
+                        self.rotation_button = ui.button(icon="rotate_right", on_click=self.rotate_camera).props(
+                            'flat dense aria-label="Rotate camera image clockwise"'
+                        ).classes("camera-action").tooltip("Rotate camera image 90°")
+                        ui.button(icon="fullscreen").props('flat dense aria-label="Toggle camera fullscreen"').classes(
+                            "camera-action"
+                        ).on("click", js_handler="""() => {
+                            if (document.fullscreenElement) document.exitFullscreen();
+                            else document.getElementById('camera-display').requestFullscreen();
+                        }""").tooltip("Fullscreen")
                 self.compass = ui.html(heading_tape(None), sanitize=False).classes("camera-compass")
                 self.horizon = ui.html("", sanitize=False).classes("artificial-horizon")
                 self.horizon.set_visibility(False)
@@ -325,6 +326,7 @@ class Dashboard:
                     self.gimbal_view = ui.html(gimbal_indicator(self.station.gimbal.state), sanitize=False).classes("gimbal-indicator")
                     self._label("camera_zoom", "1× · ← / → ZOOM · Q CYCLE", "eyebrow")
                 self.camera_empty = ui.label("Starting camera…").classes("camera-empty")
+            with cameraDisplay:
                 self._expanded_map()
             with ui.element("div").classes("camera-footer"):
                 self._label("camera_status", "VIRTUAL TERRAIN / TEST SOURCE")
@@ -332,7 +334,7 @@ class Dashboard:
 
     def rotate_camera(self) -> None:
         self.cameraRotation = (self.cameraRotation + 90) % 360
-        self.rotation_button.set_text(f"{self.cameraRotation}°")
+        self.rotation_button.props(f'aria-label="Rotate camera image clockwise. Current rotation {self.cameraRotation} degrees"')
         self._last_camera = -1
         self.refresh()
 
@@ -349,21 +351,21 @@ class Dashboard:
                     self._label("stabilization_hint", STABILIZATION_HINT, "subtext")
                 with ui.element("div").classes("tool-section"):
                     self._camera_filter_controls()
-            with ui.element("div").classes("navigation-panel"):
-                with ui.element("div").classes("navigation-head"):
-                    ui.label("NAVIGATION / MAP").classes("eyebrow")
-                    ui.button("M", icon="open_in_full", on_click=self.toggle_map).props('flat dense no-caps aria-label="Expand map (M or DualShock touchpad)"')
-                with ui.element("div").classes("map-viewport map-mini-viewport") as mini_viewport:
-                    self.map_mini = ui.html(world_map(None, None, None, None), sanitize=False).classes("map-mini").props('role="button" tabindex="0" aria-label="Open navigation map"').on("click", self.toggle_map).on("keydown.enter", self.toggle_map).on("keydown.space.prevent", self.toggle_map)
-                    self._map_zoom_buttons()
-                    self._map_layer_button()
-                self._map_wheel_events(mini_viewport)
-                self._label("map_gps", "GPS —", "navigation-coordinates")
-                self._label("map_state", "GPS / WAITING", "navigation-state")
-                self._navigation_metrics("map")
-                with ui.element("div").classes("map-pin-controls"):
-                    ui.button("PIN / R3", icon="add_location_alt", on_click=self.add_map_pin).props('flat dense no-caps')
-                    ui.button("CLEAR PINS", on_click=self.clear_map_pins).props('flat dense no-caps')
+                with ui.element("div").classes("navigation-panel"):
+                    with ui.element("div").classes("navigation-head"):
+                        ui.label("NAVIGATION / MAP").classes("eyebrow")
+                        ui.button("M", icon="open_in_full", on_click=self.toggle_map).props('flat dense no-caps aria-label="Expand map (M or DualShock touchpad)"')
+                    with ui.element("div").classes("map-viewport map-mini-viewport") as mini_viewport:
+                        self.map_mini = ui.html(world_map(None, None, None, None), sanitize=False).classes("map-mini").props('role="button" tabindex="0" aria-label="Open navigation map"').on("click", self.toggle_map).on("keydown.enter", self.toggle_map).on("keydown.space.prevent", self.toggle_map)
+                        self._map_zoom_buttons()
+                        self._map_layer_button()
+                    self._map_wheel_events(mini_viewport)
+                    self._label("map_gps", "GPS —", "navigation-coordinates")
+                    self._label("map_state", "GPS / WAITING", "navigation-state")
+                    self._navigation_metrics("map")
+                    with ui.element("div").classes("map-pin-controls"):
+                        ui.button("PIN / R3", icon="add_location_alt", on_click=self.add_map_pin).props('flat dense no-caps')
+                        ui.button("CLEAR PINS", on_click=self.clear_map_pins).props('flat dense no-caps')
 
     def _expanded_map(self) -> None:
         # Keep the map under the fullscreen camera root so M works in fullscreen.
@@ -520,14 +522,11 @@ class Dashboard:
 
     def _pose(self) -> None:
         with ui.element("section").classes("panel").props('id="attitude" aria-label="Robot attitude"'):
-            with ui.element("div").classes("panel-head"):
-                ui.html('<span class="section-index">02</span> VEHICLE ATTITUDE', sanitize=False).classes("panel-title")
-                with ui.element("div").classes("head-actions"):
-                    self._label("pose_status", "TELEMETRY DRIVEN", "small-meta")
-                    ui.button(icon="restart_alt", on_click=lambda: self.rover.reset_view()).props('flat dense aria-label="Reset 3D view"').tooltip("Reset 3D view")
             with ui.element("div").classes("pose-body"):
-                self.rover = RoverView(background_color="#191a18", height=240)
-                self.rover.scene.classes("rover-scene")
+                with ui.element("div").classes("rover-panel"):
+                    self.rover = RoverView(background_color="#191a18", height=240)
+                    self.rover.scene.classes("rover-scene")
+                    ui.button(icon="restart_alt", on_click=self.rover.reset_view).props('flat dense aria-label="Reset 3D view"').classes("rover-reset").tooltip("Reset 3D view")
                 with ui.element("div").classes("orientation-dial wheel-slip-panel").props('role="group" aria-label="Top-down wheel slip"'):
                     self._label("wheel_panel_title", "WHEEL SLIP / RPM", "eyebrow")
                     self.slip_view = ui.html(wheel_slip_indicator(None, 30), sanitize=False).classes("orientation-svg")
@@ -557,10 +556,6 @@ class Dashboard:
                     with ui.element("div").classes("orientation-legend"):
                         ui.label("WHITE · ROVER").classes("orientation-rover-key")
                         ui.label("AMBER · CAMERA").classes("orientation-camera")
-            with ui.element("div").classes("pose-foot"):
-                ui.label("Drag to orbit · Scroll to zoom")
-                self._label("regime_limits", "", "regime-limits")
-                self._label("pose_position", "X +0.0 m / Y +0.0 m")
 
     def _cycle_navigation_mode(self) -> None:
         source = self.station.telemetry.source
@@ -663,7 +658,6 @@ class Dashboard:
                     self._label("left_stick", "L  +0.00 / +0.00", "axis-readout")
                     self._label("right_stick", "R  +0.00 / +0.00", "axis-readout")
                 with ui.element("div").classes("drive-regime").props('role="group" aria-label="Drive regime"'):
-                    ui.label("REGIME").classes("eyebrow")
                     self.drive_regime_button = ui.button(
                         "UNAVAILABLE", color=None, on_click=self._cycle_navigation_mode
                     ).props('outline dense no-caps aria-label="Cycle drive regime"').classes("regime-toggle regime-cycle")
@@ -1205,18 +1199,6 @@ class Dashboard:
         maxYawRate = getattr(sample, "regime_max_yaw_rate_dps", None)
         self.target_view.set_content(target_speed_indicator(requested, maxVelocity, turning, maxYawRate))
         self._refresh_navigation_mode(now)
-        def regimeValue(attribute, suffix):
-            value = getattr(sample, attribute, None)
-            return f"{value:g}{suffix}" if value is not None else "—"
-        self.values["regime_limits"].set_visibility(maxVelocity is not None)
-        self._text("regime_limits", " / ".join((
-            "MAX " + regimeValue("regime_max_velocity_mps", " m/s"),
-            "ACC " + regimeValue("regime_max_acceleration_mps2", " m/s²"),
-            "YAW " + regimeValue("regime_max_yaw_rate_dps", "°/s"),
-            "YAW ACC " + regimeValue("regime_max_yaw_acceleration_dps2", "°/s²"),
-            "TILT ±" + regimeValue("regime_pitch_roll_limit_deg", "°"),
-            "YAW LIMIT " + regimeValue("regime_yaw_limit_deg", "°"),
-            "OUTPUT " + regimeValue("regime_min_output_percent", "%") + "–" + regimeValue("regime_max_output_percent", "%"))))
         self._text("orientation_camera", f"CAM {round(orientation_camera, 1) % 360:05.1f}°" if orientation_camera is not None else "CAM —")
         self._refresh_navigation(motion, sample, simulated=simulated, camera_heading=orientation_camera)
         self.battery_fill.style(f"width:{getattr(sample, 'battery_percent', None) or 0:.1f}%")
@@ -1242,8 +1224,6 @@ class Dashboard:
         self._update_rover_gimbal(sample, simulated=simulated)
         if simulated:
             self.rover.update_motion(motion)
-        self._text("pose_position", f"X {motion.x_m:+.1f} m / Y {motion.y_m:+.1f} m" if simulated else "4WD / TEST MODEL")
-        self._text("pose_status", "VIRTUAL ATTITUDE" if simulated and poseAvailable else "TELEMETRY DRIVEN" if poseAvailable else "LAST POSE / NO FRESH DATA")
         if self._last_history_count != state.received_count or self.values["history_label"].text != ("SPEED HISTORY" if sample else "HISTORY / NO FRESH DATA"):
             self.graph.set_content(sparkline(manager.history, state.connected))
             self._last_history_count = state.received_count
@@ -1269,7 +1249,6 @@ class Dashboard:
                                **{name: str(control.value).lower() for name, control in self.filter_switches.items()}})
             self.camera_image.props(f'src="/api/camera/frame?{query}"')
             self._last_camera = frame.sequence
-            self._text("camera_resolution", f"{frame.width} × {frame.height}")
         show_horizon = self.filter_horizon.value and camera_fresh and camera_pitch is not None and cameraRoll is not None
         self.horizon.set_visibility(show_horizon)
         if show_horizon:
@@ -1301,10 +1280,6 @@ class Dashboard:
             driveHint = "R2 forward · L2 brake · Left stick steer · Options brake"
         self._text("drive_hint", driveHint)
         self.values["controller"].props(f'title="{escape(controller.status)}"')
-        age = "" if state.age_seconds is None else f" / age {state.age_seconds:.1f}s"
-        link_status = "radio open" if radio_open else "radio offline" if radio_bench else state.status.value
-        self._text("footer", f"{state.source_name} / {link_status}{age}" + (f" / {state.error}" if state.error else ""))
-        self._text("footer_camera", f"Camera: {'virtual' if camera.simulated else camera.name}  ·  Drive: {'radio bench' if radio_bench else self.station.drive.mode if simulated else 'monitor only'}")
 
 
 def configure_dashboard(station: BaseStation, *, font_dir: str | None = None) -> None:
